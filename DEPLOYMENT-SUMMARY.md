@@ -23,11 +23,11 @@
 |-----------|--------|---------------|
 | **Host Pool** | North Europe | `location = 'northeurope'` |
 | **Workspace** | North Europe | Follows Host Pool location |
-| **Session Hosts** | Israel Central | `sessionHostLocation = 'israelcentral'` |
-| **Storage Account** | Israel Central | Follows Session Hosts |
-| **Virtual Network** | Israel Central | Follows Session Hosts |
+| **Session Hosts** | West Europe | `sessionHostLocation = 'westeurope'` |
+| **Storage Account** | West Europe | Follows Session Hosts |
+| **Virtual Network** | West Europe | Follows Session Hosts |
 
-**Reason for split:** AVD service availability in North Europe, but VMs closer to users in Israel for better performance.
+**Reason for split:** AVD control plane in North Europe, with VMs in West Europe for low-latency access across Europe.
 
 ### 3. Files Modified
 
@@ -50,7 +50,7 @@
 
 - ✏️ `bicep/main.bicepparam`
   - Changed `location = 'northeurope'`
-  - Added `sessionHostLocation = 'israelcentral'`
+  - Added `sessionHostLocation = 'westeurope'`
   - Removed `domainJoinConfig` section
   - Added `enableIntuneEnrollment = true`
   - Added `assignmentGroupId = 'e767e1cb-1e46-48da-be22-635c360fb64e'`
@@ -115,7 +115,7 @@ cd bicep
 ### Azure Subscription Requirements:
 - ✅ Contributor or Owner role on subscription/resource group
 - ✅ Role assignment permissions for RBAC
-- ✅ Access to create resources in North Europe and Israel Central
+- ✅ Access to create resources in North Europe and West Europe
 
 ### Licensing Requirements:
 - ✅ Azure Virtual Desktop license (included in M365 E3/E5)
@@ -165,7 +165,7 @@ cd bicep
 After deployment, verify:
 
 - [ ] Host Pool created in North Europe
-- [ ] Session Hosts deployed in Israel Central
+- [ ] Session Hosts deployed in West Europe
 - [ ] VMs show "Entra joined" in Azure Portal
 - [ ] VMs appear in Intune Devices (within 15 minutes)
 - [ ] RBAC assignments visible in Access Control (IAM)
@@ -212,14 +212,14 @@ Subscription
     │   └── Application Group
     │       └── Desktop (default)
     ├── Workspace (North Europe)
-    ├── Virtual Network (Israel Central)
+    ├── Virtual Network (West Europe)
     │   ├── Subnet: avd-subnet
     │   └── NSG: nsg-avd-dev
-    ├── Virtual Machines (Israel Central) x2
+    ├── Virtual Machines (West Europe) x2
     │   ├── vmavddev0
     │   └── vmavddev1
     ├── Network Interfaces x2
-    ├── Storage Account (Israel Central)
+    ├── Storage Account (West Europe)
     │   └── File Share: fslogix-profiles
     ├── Key Vault (North Europe)
     │   └── Secret: vm-admin-password
@@ -230,7 +230,7 @@ Subscription
 ## 💰 Estimated Monthly Cost
 
 **Development Configuration:**
-- VMs: 2x Standard_D4s_v5 (Israel Central): ~$250/month (if running 24/7)
+- VMs: 2x Standard_D4s_v5 (West Europe): ~$250/month (if running 24/7)
 - Storage: Premium Files 100GB: ~$15/month
 - Networking: ~$10/month
 - Log Analytics: ~$10/month (100GB included)
@@ -249,7 +249,7 @@ Subscription
 Your AVD deployment is now configured with:
 - ✅ **No AD domain dependency** - Pure cloud-native with Entra ID
 - ✅ **Intune management** - Modern device management
-- ✅ **Optimized regions** - Control plane in North Europe, VMs in Israel
+- ✅ **Optimized regions** - Control plane in North Europe, VMs in West Europe
 - ✅ **Automatic permissions** - Windows365 Provisioning Group pre-configured
 - ✅ **One-command deployment** - Using Azure Developer CLI
 

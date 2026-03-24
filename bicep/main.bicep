@@ -8,7 +8,7 @@ metadata version = '1.0.0'
 param location string = 'northeurope'
 
 @description('The Azure region for Session Host VMs')
-param sessionHostLocation string = 'israelcentral'
+param sessionHostLocation string = 'westeurope'
 
 @description('Environment name (dev, test, prod)')
 @allowed(['dev', 'test', 'prod'])

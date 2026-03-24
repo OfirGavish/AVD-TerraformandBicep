@@ -35,14 +35,14 @@ Session hosts are automatically enrolled in Microsoft Intune for:
 |-----------|--------|--------|
 | **Host Pool** | North Europe | AVD control plane available |
 | **Workspace** | North Europe | Metadata and workspace config |
-| **Session Hosts (VMs)** | Israel Central | Proximity to users |
+| **Session Hosts (VMs)** | West Europe | Proximity to users |
 | **Storage** | Same as VMs | FSLogix performance |
 | **Network** | Same as VMs | Connectivity |
 
 **Why this split?**
 - Azure Virtual Desktop service has limited regional availability
 - Session hosts can be deployed in any region
-- This provides optimal latency for users in Israel while using AVD service from North Europe
+- This provides optimal latency for users in Europe while using AVD service from North Europe
 
 ### 4. **Automatic RBAC Assignments** 🔐
 

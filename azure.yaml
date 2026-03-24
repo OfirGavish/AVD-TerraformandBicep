@@ -27,12 +27,12 @@ hooks:
       run: |
         Write-Host "AVD Infrastructure deployed successfully!"
         Write-Host "Host Pool Region: North Europe"
-        Write-Host "Session Hosts Region: Israel Central"
+        Write-Host "Session Hosts Region: West Europe"
         Write-Host "Session Hosts: Entra Joined + Intune Managed"
     posix:
       shell: sh  
       run: |
         echo "AVD Infrastructure deployed successfully!"
         echo "Host Pool Region: North Europe"
-        echo "Session Hosts Region: Israel Central"
+        echo "Session Hosts Region: West Europe"
         echo "Session Hosts: Entra Joined + Intune Managed"

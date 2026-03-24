@@ -6,7 +6,7 @@ Get your Azure Virtual Desktop with Entra Join and Intune Management up and runn
 
 ✅ **Entra Joined Session Hosts** - No AD domain required  
 ✅ **Intune MDM Management** - Modern device management  
-✅ **Multi-Region Deployment** - Host Pool in North Europe, VMs in Israel Central  
+✅ **Multi-Region Deployment** - Host Pool in North Europe, VMs in West Europe  
 ✅ **Automatic RBAC Assignments** - Windows365 Provisioning Group pre-configured  
 
 ## Choose Your Path

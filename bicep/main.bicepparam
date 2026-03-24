@@ -2,7 +2,7 @@ using './main.bicep'
 
 // Location and Environment
 param location = 'northeurope'  // Host Pool location
-param sessionHostLocation = 'israelcentral'  // Session Hosts location
+param sessionHostLocation = 'westeurope'  // Session Hosts location
 param environment = 'dev'
 param workloadName = 'avd'
 

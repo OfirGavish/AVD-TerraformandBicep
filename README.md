@@ -10,7 +10,7 @@ This repository contains Infrastructure as Code (IaC) templates for deploying a 
 
 - **Entra Joined Session Hosts** - No Active Directory domain required
 - **Intune MDM Management** - Modern device management with automatic enrollment
-- **Multi-Region Support** - Host Pool in North Europe, Session Hosts in Israel Central
+- **Multi-Region Support** - Host Pool in North Europe, Session Hosts in West Europe
 - **Automatic RBAC** - Pre-configured permissions for specified Entra ID groups
 - **Azure Developer CLI (azd)** - One-command deployment experience
 - **Production Ready** - FSLogix profiles, monitoring, security best practices
@@ -37,7 +37,7 @@ graph TB
                 HP --> AG --> WS
             end
             
-            subgraph Compute["Session Hosts (Israel Central)"]
+            subgraph Compute["Session Hosts (West Europe)"]
                 VM1["VM 1 - Win11 Multi-session"]
                 VM2["VM 2 - Win11 Multi-session"]
                 EntraExt["Entra Join Extension<br/>+ Intune MDM"]
@@ -77,7 +77,7 @@ The infrastructure includes:
 
 - **Virtual Network** - Hub-spoke network topology with NSGs
 - **AVD Host Pool** - Pooled or Personal desktop configuration (North Europe)
-- **Session Hosts** - Entra-joined Windows 11 Multi-session VMs (Israel Central)
+- **Session Hosts** - Entra-joined Windows 11 Multi-session VMs (West Europe)
 - **Entra Join Extension** - AADLoginForWindows with Intune MDM enrollment
 - **Storage Account** - FSLogix profile storage with Azure Files Premium
 - **Azure Key Vault** - Secrets and certificate management
@@ -156,7 +156,7 @@ Key parameters:
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `location` | `northeurope` | Host Pool & control plane region |
-| `sessionHostLocation` | `israelcentral` | Session Host VM region |
+| `sessionHostLocation` | `westeurope` | Session Host VM region |
 | `environment` | `dev` | Environment name (dev/test/prod) |
 | `vmSize` | `Standard_D4s_v5` | VM SKU for session hosts |
 | `vmCount` | `2` | Number of session host VMs |
