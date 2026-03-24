@@ -1,0 +1,53 @@
+# Terraform
+.terraform/
+.terraform.lock.hcl
+terraform.tfstate
+terraform.tfstate.backup
+*.tfvars
+!terraform.tfvars.example
+.terraform.tfstate.lock.info
+tfplan
+*.tfplan
+
+# Bicep
+*.bicepparam.backup
+
+# Secrets and sensitive data
+.env
+.env.local
+*.pem
+*.key
+*.crt
+secrets/
+*.secret
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Build outputs
+*.log
+*.zip
+*.tar.gz
+
+# Azure
+.azure/
+
+# Temporary files
+*.tmp
+*.temp
+tmp/
+temp/
+
+# CI/CD artifacts
+deployment-output.json
+outputs.json
+tfplan

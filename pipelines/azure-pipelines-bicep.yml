@@ -1,0 +1,130 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - bicep/**
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - bicep/**
+
+parameters:
+  - name: environment
+    displayName: 'Environment'
+    type: string
+    default: 'dev'
+    values:
+      - dev
+      - test
+      - prod
+
+variables:
+  - name: azureLocation
+    value: 'eastus'
+  - name: serviceConnection
+    value: 'Azure-ServiceConnection'  # Update with your service connection name
+  - name: deploymentName
+    value: 'avd-deployment-$(Build.BuildNumber)'
+
+stages:
+  - stage: Validate
+    displayName: 'Validate Bicep Templates'
+    jobs:
+      - job: ValidateBicep
+        displayName: 'Validate and Build'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: AzureCLI@2
+            displayName: 'Build Bicep'
+            inputs:
+              azureSubscription: $(serviceConnection)
+              scriptType: 'bash'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                az bicep build --file bicep/main.bicep
+
+          - task: AzureCLI@2
+            displayName: 'Validate Deployment'
+            inputs:
+              azureSubscription: $(serviceConnection)
+              scriptType: 'bash'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                az deployment sub validate \
+                  --location $(azureLocation) \
+                  --template-file bicep/main.bicep \
+                  --parameters bicep/main.bicepparam \
+                  --parameters location=$(azureLocation) \
+                  --parameters environment=${{ parameters.environment }}
+
+  - stage: Preview
+    displayName: 'Preview Changes (What-If)'
+    dependsOn: Validate
+    condition: and(succeeded(), eq(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - job: WhatIf
+        displayName: 'Run What-If Analysis'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: AzureCLI@2
+            displayName: 'What-If Analysis'
+            inputs:
+              azureSubscription: $(serviceConnection)
+              scriptType: 'bash'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                az deployment sub what-if \
+                  --location $(azureLocation) \
+                  --template-file bicep/main.bicep \
+                  --parameters bicep/main.bicepparam \
+                  --parameters location=$(azureLocation) \
+                  --parameters environment=${{ parameters.environment }}
+
+  - stage: Deploy
+    displayName: 'Deploy AVD Infrastructure'
+    dependsOn: Validate
+    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - deployment: DeployBicep
+        displayName: 'Deploy to Azure'
+        environment: ${{ parameters.environment }}
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - task: AzureCLI@2
+                  displayName: 'Deploy AVD'
+                  inputs:
+                    azureSubscription: $(serviceConnection)
+                    scriptType: 'bash'
+                    scriptLocation: 'inlineScript'
+                    inlineScript: |
+                      az deployment sub create \
+                        --name $(deploymentName) \
+                        --location $(azureLocation) \
+                        --template-file bicep/main.bicep \
+                        --parameters bicep/main.bicepparam \
+                        --parameters location=$(azureLocation) \
+                        --parameters environment=${{ parameters.environment }} \
+                        --output json > $(Build.ArtifactStagingDirectory)/deployment-output.json
+                      
+                      cat $(Build.ArtifactStagingDirectory)/deployment-output.json
+
+                - task: PublishPipelineArtifact@1
+                  displayName: 'Publish Deployment Outputs'
+                  inputs:
+                    targetPath: '$(Build.ArtifactStagingDirectory)/deployment-output.json'
+                    artifact: 'deployment-outputs'
+                    publishLocation: 'pipeline'

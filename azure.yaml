@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+
+name: avd-entra-intune
+metadata:
+  template: avd-entra-intune@0.0.1-beta
+    
+infra:
+  provider: bicep
+  path: bicep
+  module: main
+  
+pipeline:
+  provider: azdo
+  
+hooks:
+  preprovision:
+    posix:
+      shell: sh
+      run: echo "Preparing Azure Virtual Desktop Infrastructure with Entra Join and Intune Management"
+    windows:
+      shell: pwsh
+      run: Write-Host "Preparing Azure Virtual Desktop Infrastructure with Entra Join and Intune Management"
+  
+  postprovision:
+    windows:
+      shell: pwsh
+      run: |
+        Write-Host "AVD Infrastructure deployed successfully!"
+        Write-Host "Host Pool Region: North Europe"
+        Write-Host "Session Hosts Region: Israel Central"
+        Write-Host "Session Hosts: Entra Joined + Intune Managed"
+    posix:
+      shell: sh  
+      run: |
+        echo "AVD Infrastructure deployed successfully!"
+        echo "Host Pool Region: North Europe"
+        echo "Session Hosts Region: Israel Central"
+        echo "Session Hosts: Entra Joined + Intune Managed"

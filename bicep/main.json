@@ -1,0 +1,1830 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#",
+  "languageVersion": "2.0",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.40.2.10011",
+      "templateHash": "11755722504369290382"
+    },
+    "name": "Azure Virtual Desktop Infrastructure",
+    "description": "Complete AVD deployment with networking, storage, monitoring, and security",
+    "version": "1.0.0"
+  },
+  "definitions": {
+    "resourceGroupConfigType": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "object"
+        }
+      },
+      "metadata": {
+        "__bicep_export!": true
+      }
+    },
+    "networkConfigType": {
+      "type": "object",
+      "properties": {
+        "vnetAddressPrefix": {
+          "type": "string"
+        },
+        "subnetAddressPrefix": {
+          "type": "string"
+        },
+        "bastionSubnetPrefix": {
+          "type": "string",
+          "nullable": true
+        }
+      },
+      "metadata": {
+        "__bicep_export!": true
+      }
+    },
+    "hostPoolConfigType": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "allowedValues": [
+            "Personal",
+            "Pooled"
+          ],
+          "metadata": {
+            "description": "Pooled or Personal"
+          }
+        },
+        "maxSessionLimit": {
+          "type": "int",
+          "metadata": {
+            "description": "Maximum session limit per host"
+          }
+        },
+        "loadBalancerType": {
+          "type": "string",
+          "allowedValues": [
+            "BreadthFirst",
+            "DepthFirst"
+          ],
+          "metadata": {
+            "description": "Load balancing algorithm"
+          }
+        },
+        "friendlyName": {
+          "type": "string"
+        },
+        "validationEnvironment": {
+          "type": "bool"
+        }
+      },
+      "metadata": {
+        "__bicep_export!": true
+      }
+    },
+    "sessionHostConfigType": {
+      "type": "object",
+      "properties": {
+        "vmSize": {
+          "type": "string"
+        },
+        "vmCount": {
+          "type": "int"
+        },
+        "imageReference": {
+          "type": "object",
+          "properties": {
+            "publisher": {
+              "type": "string"
+            },
+            "offer": {
+              "type": "string"
+            },
+            "sku": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            }
+          }
+        },
+        "adminUsername": {
+          "type": "string"
+        },
+        "adminPassword": {
+          "type": "securestring"
+        }
+      },
+      "metadata": {
+        "__bicep_export!": true
+      }
+    },
+    "storageConfigType": {
+      "type": "object",
+      "properties": {
+        "sku": {
+          "type": "string",
+          "allowedValues": [
+            "Premium_LRS",
+            "Standard_LRS"
+          ]
+        },
+        "shareQuotaGB": {
+          "type": "int"
+        }
+      },
+      "metadata": {
+        "__bicep_export!": true
+      }
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "northeurope",
+      "metadata": {
+        "description": "The Azure region for Host Pool and control plane resources"
+      }
+    },
+    "sessionHostLocation": {
+      "type": "string",
+      "defaultValue": "israelcentral",
+      "metadata": {
+        "description": "The Azure region for Session Host VMs"
+      }
+    },
+    "environment": {
+      "type": "string",
+      "allowedValues": [
+        "dev",
+        "test",
+        "prod"
+      ],
+      "metadata": {
+        "description": "Environment name (dev, test, prod)"
+      }
+    },
+    "workloadName": {
+      "type": "string",
+      "defaultValue": "avd",
+      "metadata": {
+        "description": "Workload identifier for naming"
+      }
+    },
+    "resourceGroupConfig": {
+      "$ref": "#/definitions/resourceGroupConfigType",
+      "defaultValue": {
+        "name": "[format('rg-{0}-{1}-{2}', parameters('workloadName'), parameters('environment'), parameters('location'))]",
+        "tags": {
+          "Environment": "[parameters('environment')]",
+          "Workload": "AzureVirtualDesktop",
+          "ManagedBy": "Bicep"
+        }
+      },
+      "metadata": {
+        "description": "Resource group configuration"
+      }
+    },
+    "networkConfig": {
+      "$ref": "#/definitions/networkConfigType",
+      "metadata": {
+        "description": "Network configuration"
+      }
+    },
+    "hostPoolConfig": {
+      "$ref": "#/definitions/hostPoolConfigType",
+      "metadata": {
+        "description": "AVD Host Pool configuration"
+      }
+    },
+    "sessionHostConfig": {
+      "$ref": "#/definitions/sessionHostConfigType",
+      "metadata": {
+        "description": "Session host VM configuration"
+      }
+    },
+    "storageConfig": {
+      "$ref": "#/definitions/storageConfigType",
+      "defaultValue": {
+        "sku": "Premium_LRS",
+        "shareQuotaGB": 100
+      },
+      "metadata": {
+        "description": "Storage account configuration for FSLogix"
+      }
+    },
+    "enableMonitoring": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Enable monitoring and diagnostics"
+      }
+    },
+    "enableBastion": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Enable Azure Bastion for secure access"
+      }
+    },
+    "enableIntuneEnrollment": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Enable Intune MDM enrollment for session hosts"
+      }
+    },
+    "enableEntraJoin": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Enable Entra Join extension (disable to deploy VMs faster for testing)"
+      }
+    },
+    "enableRbacAssignments": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Enable RBAC assignments"
+      }
+    },
+    "assignmentGroupId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Entra ID Group Object ID for RBAC assignments (e.g., Windows365 Provisioning Group)"
+      }
+    }
+  },
+  "resources": {
+    "rg": {
+      "type": "Microsoft.Resources/resourceGroups",
+      "apiVersion": "2024-03-01",
+      "name": "[parameters('resourceGroupConfig').name]",
+      "location": "[parameters('location')]",
+      "tags": "[parameters('resourceGroupConfig').tags]"
+    },
+    "keyVault": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('keyVault-{0}', uniqueString('keyVault', deployment().name))]",
+      "resourceGroup": "[parameters('resourceGroupConfig').name]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "environment": {
+            "value": "[parameters('environment')]"
+          },
+          "workloadName": {
+            "value": "[parameters('workloadName')]"
+          },
+          "tags": {
+            "value": "[parameters('resourceGroupConfig').tags]"
+          },
+          "vmAdminPassword": {
+            "value": "[parameters('sessionHostConfig').adminPassword]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.40.2.10011",
+              "templateHash": "13688952153066737254"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "The Azure region"
+              }
+            },
+            "environment": {
+              "type": "string",
+              "metadata": {
+                "description": "Environment name"
+              }
+            },
+            "workloadName": {
+              "type": "string",
+              "metadata": {
+                "description": "Workload name"
+              }
+            },
+            "tags": {
+              "type": "object",
+              "metadata": {
+                "description": "Resource tags"
+              }
+            },
+            "vmAdminPassword": {
+              "type": "securestring",
+              "metadata": {
+                "description": "VM admin password"
+              }
+            }
+          },
+          "variables": {
+            "keyVaultName": "[format('kv-{0}-{1}-{2}', parameters('workloadName'), parameters('environment'), uniqueString(resourceGroup().id))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.KeyVault/vaults",
+              "apiVersion": "2023-07-01",
+              "name": "[variables('keyVaultName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "sku": {
+                  "family": "A",
+                  "name": "standard"
+                },
+                "tenantId": "[subscription().tenantId]",
+                "enableRbacAuthorization": true,
+                "enableSoftDelete": true,
+                "softDeleteRetentionInDays": 90,
+                "enablePurgeProtection": true,
+                "networkAcls": {
+                  "bypass": "AzureServices",
+                  "defaultAction": "Deny"
+                }
+              }
+            },
+            {
+              "type": "Microsoft.KeyVault/vaults/secrets",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', variables('keyVaultName'), 'vm-admin-password')]",
+              "properties": {
+                "value": "[parameters('vmAdminPassword')]",
+                "contentType": "password"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "keyVaultId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName'))]"
+            },
+            "keyVaultName": {
+              "type": "string",
+              "value": "[variables('keyVaultName')]"
+            },
+            "keyVaultUri": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.KeyVault/vaults', variables('keyVaultName')), '2023-07-01').vaultUri]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "rg"
+      ]
+    },
+    "monitoring": {
+      "condition": "[parameters('enableMonitoring')]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('monitoring-{0}', uniqueString('monitoring', deployment().name))]",
+      "resourceGroup": "[parameters('resourceGroupConfig').name]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "environment": {
+            "value": "[parameters('environment')]"
+          },
+          "workloadName": {
+            "value": "[parameters('workloadName')]"
+          },
+          "tags": {
+            "value": "[parameters('resourceGroupConfig').tags]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.40.2.10011",
+              "templateHash": "10427368964402410491"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "The Azure region"
+              }
+            },
+            "environment": {
+              "type": "string",
+              "metadata": {
+                "description": "Environment name"
+              }
+            },
+            "workloadName": {
+              "type": "string",
+              "metadata": {
+                "description": "Workload name"
+              }
+            },
+            "tags": {
+              "type": "object",
+              "metadata": {
+                "description": "Resource tags"
+              }
+            }
+          },
+          "variables": {
+            "$fxv#0": "{\r\n  \"version\": \"Notebook/1.0\",\r\n  \"items\": [\r\n    {\r\n      \"type\": 1,\r\n      \"content\": {\r\n        \"json\": \"## Azure Virtual Desktop Insights\\n\\nMonitoring dashboard for AVD environment\"\r\n      },\r\n      \"name\": \"text - 0\"\r\n    },\r\n    {\r\n      \"type\": 3,\r\n      \"content\": {\r\n        \"version\": \"KqlItem/1.0\",\r\n        \"query\": \"WVDConnections\\n| summarize ConnectionCount = count() by bin(TimeGenerated, 1h)\\n| render timechart\",\r\n        \"size\": 0,\r\n        \"title\": \"Connections Over Time\",\r\n        \"queryType\": 0,\r\n        \"resourceType\": \"microsoft.operationalinsights/workspaces\"\r\n      },\r\n      \"name\": \"query - 1\"\r\n    }\r\n  ],\r\n  \"fallbackResourceIds\": [],\r\n  \"$schema\": \"https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json\"\r\n}\r\n",
+            "workspaceName": "[format('log-{0}-{1}-{2}', parameters('workloadName'), parameters('environment'), parameters('location'))]",
+            "appInsightsName": "[format('appi-{0}-{1}-{2}', parameters('workloadName'), parameters('environment'), parameters('location'))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.OperationalInsights/workspaces",
+              "apiVersion": "2023-09-01",
+              "name": "[variables('workspaceName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "sku": {
+                  "name": "PerGB2018"
+                },
+                "retentionInDays": 30,
+                "features": {
+                  "enableLogAccessUsingOnlyResourcePermissions": true
+                },
+                "publicNetworkAccessForIngestion": "Enabled",
+                "publicNetworkAccessForQuery": "Enabled"
+              }
+            },
+            {
+              "type": "Microsoft.Insights/components",
+              "apiVersion": "2020-02-02",
+              "name": "[variables('appInsightsName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "kind": "web",
+              "properties": {
+                "Application_Type": "web",
+                "WorkspaceResourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', variables('workspaceName'))]",
+                "publicNetworkAccessForIngestion": "Enabled",
+                "publicNetworkAccessForQuery": "Enabled"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.OperationalInsights/workspaces', variables('workspaceName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Insights/workbooks",
+              "apiVersion": "2023-06-01",
+              "name": "[guid(format('avd-workbook-{0}-{1}', parameters('workloadName'), parameters('environment')))]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "kind": "shared",
+              "properties": {
+                "displayName": "[format('AVD Insights - {0}', parameters('environment'))]",
+                "category": "workbook",
+                "serializedData": "[variables('$fxv#0')]",
+                "sourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', variables('workspaceName'))]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.OperationalInsights/workspaces', variables('workspaceName'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "workspaceId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.OperationalInsights/workspaces', variables('workspaceName'))]"
+            },
+            "workspaceName": {
+              "type": "string",
+              "value": "[variables('workspaceName')]"
+            },
+            "appInsightsId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Insights/components', variables('appInsightsName'))]"
+            },
+            "appInsightsInstrumentationKey": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.Insights/components', variables('appInsightsName')), '2020-02-02').InstrumentationKey]"
+            },
+            "workbookId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Insights/workbooks', guid(format('avd-workbook-{0}-{1}', parameters('workloadName'), parameters('environment'))))]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "rg"
+      ]
+    },
+    "network": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('network-{0}', uniqueString('network', deployment().name))]",
+      "resourceGroup": "[parameters('resourceGroupConfig').name]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('sessionHostLocation')]"
+          },
+          "environment": {
+            "value": "[parameters('environment')]"
+          },
+          "workloadName": {
+            "value": "[parameters('workloadName')]"
+          },
+          "vnetAddressPrefix": {
+            "value": "[parameters('networkConfig').vnetAddressPrefix]"
+          },
+          "subnetAddressPrefix": {
+            "value": "[parameters('networkConfig').subnetAddressPrefix]"
+          },
+          "bastionSubnetPrefix": {
+            "value": "[tryGet(parameters('networkConfig'), 'bastionSubnetPrefix')]"
+          },
+          "enableBastion": {
+            "value": "[parameters('enableBastion')]"
+          },
+          "tags": {
+            "value": "[parameters('resourceGroupConfig').tags]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "languageVersion": "2.0",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.40.2.10011",
+              "templateHash": "11632255937857900616"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "The Azure region"
+              }
+            },
+            "environment": {
+              "type": "string",
+              "metadata": {
+                "description": "Environment name"
+              }
+            },
+            "workloadName": {
+              "type": "string",
+              "metadata": {
+                "description": "Workload name"
+              }
+            },
+            "vnetAddressPrefix": {
+              "type": "string",
+              "metadata": {
+                "description": "Virtual network address prefix"
+              }
+            },
+            "subnetAddressPrefix": {
+              "type": "string",
+              "metadata": {
+                "description": "AVD subnet address prefix"
+              }
+            },
+            "bastionSubnetPrefix": {
+              "type": "string",
+              "nullable": true,
+              "metadata": {
+                "description": "Bastion subnet address prefix (optional)"
+              }
+            },
+            "enableBastion": {
+              "type": "bool",
+              "metadata": {
+                "description": "Enable Azure Bastion"
+              }
+            },
+            "tags": {
+              "type": "object",
+              "metadata": {
+                "description": "Resource tags"
+              }
+            }
+          },
+          "variables": {
+            "vnetName": "[format('vnet-{0}-{1}-{2}', parameters('workloadName'), parameters('environment'), parameters('location'))]",
+            "avdSubnetName": "[format('snet-avd-{0}', parameters('environment'))]",
+            "nsgName": "[format('nsg-avd-{0}-{1}', parameters('environment'), parameters('location'))]",
+            "bastionNsgName": "[format('nsg-bastion-{0}-{1}', parameters('environment'), parameters('location'))]"
+          },
+          "resources": {
+            "avdNsg": {
+              "type": "Microsoft.Network/networkSecurityGroups",
+              "apiVersion": "2023-11-01",
+              "name": "[variables('nsgName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "securityRules": [
+                  {
+                    "name": "AllowRDP",
+                    "properties": {
+                      "priority": 1000,
+                      "direction": "Inbound",
+                      "access": "Allow",
+                      "protocol": "Tcp",
+                      "sourcePortRange": "*",
+                      "destinationPortRange": "3389",
+                      "sourceAddressPrefix": "VirtualNetwork",
+                      "destinationAddressPrefix": "*"
+                    }
+                  },
+                  {
+                    "name": "AllowAVDServiceTraffic",
+                    "properties": {
+                      "priority": 1010,
+                      "direction": "Outbound",
+                      "access": "Allow",
+                      "protocol": "*",
+                      "sourcePortRange": "*",
+                      "destinationPortRange": "*",
+                      "sourceAddressPrefix": "*",
+                      "destinationAddressPrefix": "WindowsVirtualDesktop"
+                    }
+                  },
+                  {
+                    "name": "AllowAzureMonitor",
+                    "properties": {
+                      "priority": 1020,
+                      "direction": "Outbound",
+                      "access": "Allow",
+                      "protocol": "*",
+                      "sourcePortRange": "*",
+                      "destinationPortRange": "*",
+                      "sourceAddressPrefix": "*",
+                      "destinationAddressPrefix": "AzureMonitor"
+                    }
+                  },
+                  {
+                    "name": "AllowAzureAD",
+                    "properties": {
+                      "priority": 1030,
+                      "direction": "Outbound",
+                      "access": "Allow",
+                      "protocol": "*",
+                      "sourcePortRange": "*",
+                      "destinationPortRange": "*",
+                      "sourceAddressPrefix": "*",
+                      "destinationAddressPrefix": "AzureActiveDirectory"
+                    }
+                  },
+                  {
+                    "name": "AllowInternet",
+                    "properties": {
+                      "priority": 4000,
+                      "direction": "Outbound",
+                      "access": "Allow",
+                      "protocol": "*",
+                      "sourcePortRange": "*",
+                      "destinationPortRange": "*",
+                      "sourceAddressPrefix": "*",
+                      "destinationAddressPrefix": "Internet"
+                    }
+                  }
+                ]
+              }
+            },
+            "bastionNsg": {
+              "condition": "[parameters('enableBastion')]",
+              "type": "Microsoft.Network/networkSecurityGroups",
+              "apiVersion": "2023-11-01",
+              "name": "[variables('bastionNsgName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "securityRules": [
+                  {
+                    "name": "AllowHttpsInbound",
+                    "properties": {
+                      "priority": 1000,
+                      "direction": "Inbound",
+                      "access": "Allow",
+                      "protocol": "Tcp",
+                      "sourcePortRange": "*",
+                      "destinationPortRange": "443",
+                      "sourceAddressPrefix": "Internet",
+                      "destinationAddressPrefix": "*"
+                    }
+                  },
+                  {
+                    "name": "AllowGatewayManager",
+                    "properties": {
+                      "priority": 1010,
+                      "direction": "Inbound",
+                      "access": "Allow",
+                      "protocol": "Tcp",
+                      "sourcePortRange": "*",
+                      "destinationPortRange": "443",
+                      "sourceAddressPrefix": "GatewayManager",
+                      "destinationAddressPrefix": "*"
+                    }
+                  },
+                  {
+                    "name": "AllowBastionHostCommunication",
+                    "properties": {
+                      "priority": 1020,
+                      "direction": "Inbound",
+                      "access": "Allow",
+                      "protocol": "*",
+                      "sourcePortRange": "*",
+                      "destinationPortRanges": [
+                        "8080",
+                        "5701"
+                      ],
+                      "sourceAddressPrefix": "VirtualNetwork",
+                      "destinationAddressPrefix": "VirtualNetwork"
+                    }
+                  },
+                  {
+                    "name": "AllowSshRdpOutbound",
+                    "properties": {
+                      "priority": 1000,
+                      "direction": "Outbound",
+                      "access": "Allow",
+                      "protocol": "*",
+                      "sourcePortRange": "*",
+                      "destinationPortRanges": [
+                        "22",
+                        "3389"
+                      ],
+                      "sourceAddressPrefix": "*",
+                      "destinationAddressPrefix": "VirtualNetwork"
+                    }
+                  }
+                ]
+              }
+            },
+            "vnet": {
+              "type": "Microsoft.Network/virtualNetworks",
+              "apiVersion": "2023-11-01",
+              "name": "[variables('vnetName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "addressSpace": {
+                  "addressPrefixes": [
+                    "[parameters('vnetAddressPrefix')]"
+                  ]
+                },
+                "subnets": "[concat(createArray(createObject('name', variables('avdSubnetName'), 'properties', createObject('addressPrefix', parameters('subnetAddressPrefix'), 'networkSecurityGroup', createObject('id', resourceId('Microsoft.Network/networkSecurityGroups', variables('nsgName'))), 'privateEndpointNetworkPolicies', 'Disabled', 'privateLinkServiceNetworkPolicies', 'Enabled'))), if(parameters('enableBastion'), createArray(createObject('name', 'AzureBastionSubnet', 'properties', createObject('addressPrefix', parameters('bastionSubnetPrefix'), 'networkSecurityGroup', createObject('id', resourceId('Microsoft.Network/networkSecurityGroups', variables('bastionNsgName')))))), createArray()))]"
+              },
+              "dependsOn": [
+                "avdNsg",
+                "bastionNsg"
+              ]
+            },
+            "bastionPublicIp": {
+              "condition": "[parameters('enableBastion')]",
+              "type": "Microsoft.Network/publicIPAddresses",
+              "apiVersion": "2023-11-01",
+              "name": "[format('pip-bastion-{0}-{1}', parameters('environment'), parameters('location'))]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "sku": {
+                "name": "Standard"
+              },
+              "properties": {
+                "publicIPAllocationMethod": "Static"
+              }
+            },
+            "bastion": {
+              "condition": "[parameters('enableBastion')]",
+              "type": "Microsoft.Network/bastionHosts",
+              "apiVersion": "2023-11-01",
+              "name": "[format('bas-{0}-{1}-{2}', parameters('workloadName'), parameters('environment'), parameters('location'))]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "sku": {
+                "name": "Standard"
+              },
+              "properties": {
+                "ipConfigurations": [
+                  {
+                    "name": "ipconfig1",
+                    "properties": {
+                      "subnet": {
+                        "id": "[format('{0}/subnets/AzureBastionSubnet', resourceId('Microsoft.Network/virtualNetworks', variables('vnetName')))]"
+                      },
+                      "publicIPAddress": {
+                        "id": "[resourceId('Microsoft.Network/publicIPAddresses', format('pip-bastion-{0}-{1}', parameters('environment'), parameters('location')))]"
+                      }
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "bastionPublicIp",
+                "vnet"
+              ]
+            }
+          },
+          "outputs": {
+            "vnetId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Network/virtualNetworks', variables('vnetName'))]"
+            },
+            "vnetName": {
+              "type": "string",
+              "value": "[variables('vnetName')]"
+            },
+            "avdSubnetId": {
+              "type": "string",
+              "value": "[format('{0}/subnets/{1}', resourceId('Microsoft.Network/virtualNetworks', variables('vnetName')), variables('avdSubnetName'))]"
+            },
+            "bastionId": {
+              "type": "string",
+              "value": "[if(parameters('enableBastion'), resourceId('Microsoft.Network/bastionHosts', format('bas-{0}-{1}-{2}', parameters('workloadName'), parameters('environment'), parameters('location'))), '')]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "rg"
+      ]
+    },
+    "storage": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('storage-{0}', uniqueString('storage', deployment().name))]",
+      "resourceGroup": "[parameters('resourceGroupConfig').name]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('sessionHostLocation')]"
+          },
+          "environment": {
+            "value": "[parameters('environment')]"
+          },
+          "workloadName": {
+            "value": "[parameters('workloadName')]"
+          },
+          "sku": {
+            "value": "[parameters('storageConfig').sku]"
+          },
+          "shareQuotaGB": {
+            "value": "[parameters('storageConfig').shareQuotaGB]"
+          },
+          "subnetId": {
+            "value": "[reference('network').outputs.avdSubnetId.value]"
+          },
+          "tags": {
+            "value": "[parameters('resourceGroupConfig').tags]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.40.2.10011",
+              "templateHash": "13141952363025779023"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "The Azure region"
+              }
+            },
+            "environment": {
+              "type": "string",
+              "metadata": {
+                "description": "Environment name"
+              }
+            },
+            "workloadName": {
+              "type": "string",
+              "metadata": {
+                "description": "Workload name"
+              }
+            },
+            "sku": {
+              "type": "string",
+              "allowedValues": [
+                "Premium_LRS",
+                "Standard_LRS"
+              ],
+              "metadata": {
+                "description": "Storage SKU"
+              }
+            },
+            "shareQuotaGB": {
+              "type": "int",
+              "metadata": {
+                "description": "File share quota in GB"
+              }
+            },
+            "subnetId": {
+              "type": "string",
+              "metadata": {
+                "description": "AVD subnet ID for private endpoint"
+              }
+            },
+            "tags": {
+              "type": "object",
+              "metadata": {
+                "description": "Resource tags"
+              }
+            }
+          },
+          "variables": {
+            "storageAccountName": "[toLower(format('st{0}', take(uniqueString(resourceGroup().id, parameters('location')), 18)))]",
+            "fileShareName": "fslogix-profiles",
+            "privateEndpointName": "[format('pe-{0}', variables('storageAccountName'))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Storage/storageAccounts",
+              "apiVersion": "2023-05-01",
+              "name": "[variables('storageAccountName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "sku": {
+                "name": "[parameters('sku')]"
+              },
+              "kind": "FileStorage",
+              "properties": {
+                "minimumTlsVersion": "TLS1_2",
+                "allowBlobPublicAccess": false,
+                "publicNetworkAccess": "Enabled",
+                "networkAcls": {
+                  "bypass": "AzureServices",
+                  "defaultAction": "Allow"
+                },
+                "encryption": {
+                  "services": {
+                    "file": {
+                      "enabled": true,
+                      "keyType": "Account"
+                    }
+                  },
+                  "keySource": "Microsoft.Storage"
+                }
+              }
+            },
+            {
+              "type": "Microsoft.Storage/storageAccounts/fileServices/shares",
+              "apiVersion": "2023-05-01",
+              "name": "[format('{0}/default/{1}', variables('storageAccountName'), variables('fileShareName'))]",
+              "properties": {
+                "shareQuota": "[parameters('shareQuotaGB')]",
+                "enabledProtocols": "SMB"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "storageAccountId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName'))]"
+            },
+            "storageAccountName": {
+              "type": "string",
+              "value": "[variables('storageAccountName')]"
+            },
+            "fileShareName": {
+              "type": "string",
+              "value": "[variables('fileShareName')]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "network",
+        "rg"
+      ]
+    },
+    "hostPool": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('hostPool-{0}', uniqueString('hostPool', deployment().name))]",
+      "resourceGroup": "[parameters('resourceGroupConfig').name]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "environment": {
+            "value": "[parameters('environment')]"
+          },
+          "workloadName": {
+            "value": "[parameters('workloadName')]"
+          },
+          "hostPoolType": {
+            "value": "[parameters('hostPoolConfig').type]"
+          },
+          "maxSessionLimit": {
+            "value": "[parameters('hostPoolConfig').maxSessionLimit]"
+          },
+          "loadBalancerType": {
+            "value": "[parameters('hostPoolConfig').loadBalancerType]"
+          },
+          "friendlyName": {
+            "value": "[parameters('hostPoolConfig').friendlyName]"
+          },
+          "validationEnvironment": {
+            "value": "[parameters('hostPoolConfig').validationEnvironment]"
+          },
+          "logAnalyticsWorkspaceId": "[if(parameters('enableMonitoring'), createObject('value', reference('monitoring').outputs.workspaceId.value), createObject('value', ''))]",
+          "tags": {
+            "value": "[parameters('resourceGroupConfig').tags]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.40.2.10011",
+              "templateHash": "16590537421688022876"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "The Azure region"
+              }
+            },
+            "environment": {
+              "type": "string",
+              "metadata": {
+                "description": "Environment name"
+              }
+            },
+            "workloadName": {
+              "type": "string",
+              "metadata": {
+                "description": "Workload name"
+              }
+            },
+            "hostPoolType": {
+              "type": "string",
+              "allowedValues": [
+                "Pooled",
+                "Personal"
+              ],
+              "metadata": {
+                "description": "Host pool type"
+              }
+            },
+            "maxSessionLimit": {
+              "type": "int",
+              "metadata": {
+                "description": "Maximum session limit"
+              }
+            },
+            "loadBalancerType": {
+              "type": "string",
+              "allowedValues": [
+                "BreadthFirst",
+                "DepthFirst"
+              ],
+              "metadata": {
+                "description": "Load balancer type"
+              }
+            },
+            "friendlyName": {
+              "type": "string",
+              "metadata": {
+                "description": "Friendly name for the host pool"
+              }
+            },
+            "validationEnvironment": {
+              "type": "bool",
+              "metadata": {
+                "description": "Is validation environment"
+              }
+            },
+            "logAnalyticsWorkspaceId": {
+              "type": "string",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Log Analytics workspace ID (optional)"
+              }
+            },
+            "tags": {
+              "type": "object",
+              "metadata": {
+                "description": "Resource tags"
+              }
+            },
+            "hostPoolExpirationTime": {
+              "type": "string",
+              "defaultValue": "[dateTimeAdd(utcNow(), 'PT2H')]",
+              "metadata": {
+                "description": "Host pool registration token expiration time"
+              }
+            }
+          },
+          "variables": {
+            "hostPoolName": "[format('vdpool-{0}-{1}-{2}', parameters('workloadName'), parameters('environment'), parameters('location'))]",
+            "workspaceName": "[format('vdws-{0}-{1}-{2}', parameters('workloadName'), parameters('environment'), parameters('location'))]",
+            "appGroupName": "[format('vdag-{0}-{1}-{2}', parameters('workloadName'), parameters('environment'), parameters('location'))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.DesktopVirtualization/hostPools",
+              "apiVersion": "2024-04-03",
+              "name": "[variables('hostPoolName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "hostPoolType": "[parameters('hostPoolType')]",
+                "maxSessionLimit": "[parameters('maxSessionLimit')]",
+                "loadBalancerType": "[parameters('loadBalancerType')]",
+                "friendlyName": "[parameters('friendlyName')]",
+                "validationEnvironment": "[parameters('validationEnvironment')]",
+                "preferredAppGroupType": "Desktop",
+                "startVMOnConnect": true,
+                "customRdpProperty": "drivestoredirect:s:*;audiomode:i:0;videoplaybackmode:i:1;redirectclipboard:i:1;redirectprinters:i:1;devicestoredirect:s:*;redirectcomports:i:1;redirectsmartcards:i:1;usbdevicestoredirect:s:*;enablecredsspsupport:i:1;use multimon:i:1;"
+              }
+            },
+            {
+              "type": "Microsoft.DesktopVirtualization/hostPools/registrationInfo",
+              "apiVersion": "2024-04-03",
+              "name": "[format('{0}/{1}', variables('hostPoolName'), 'default')]",
+              "properties": {
+                "expirationTime": "[parameters('hostPoolExpirationTime')]",
+                "registrationTokenOperation": "Update"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.DesktopVirtualization/hostPools', variables('hostPoolName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.DesktopVirtualization/applicationGroups",
+              "apiVersion": "2024-04-03",
+              "name": "[variables('appGroupName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "hostPoolArmPath": "[resourceId('Microsoft.DesktopVirtualization/hostPools', variables('hostPoolName'))]",
+                "friendlyName": "Desktop Application Group",
+                "applicationGroupType": "Desktop"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.DesktopVirtualization/hostPools', variables('hostPoolName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.DesktopVirtualization/workspaces",
+              "apiVersion": "2024-04-03",
+              "name": "[variables('workspaceName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "friendlyName": "[parameters('friendlyName')]",
+                "applicationGroupReferences": [
+                  "[resourceId('Microsoft.DesktopVirtualization/applicationGroups', variables('appGroupName'))]"
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.DesktopVirtualization/applicationGroups', variables('appGroupName'))]"
+              ]
+            },
+            {
+              "condition": "[not(empty(parameters('logAnalyticsWorkspaceId')))]",
+              "type": "Microsoft.Insights/diagnosticSettings",
+              "apiVersion": "2021-05-01-preview",
+              "scope": "[resourceId('Microsoft.DesktopVirtualization/hostPools', variables('hostPoolName'))]",
+              "name": "[format('diag-{0}', variables('hostPoolName'))]",
+              "properties": {
+                "workspaceId": "[parameters('logAnalyticsWorkspaceId')]",
+                "logs": [
+                  {
+                    "category": "Checkpoint",
+                    "enabled": true
+                  },
+                  {
+                    "category": "Error",
+                    "enabled": true
+                  },
+                  {
+                    "category": "Management",
+                    "enabled": true
+                  },
+                  {
+                    "category": "Connection",
+                    "enabled": true
+                  },
+                  {
+                    "category": "HostRegistration",
+                    "enabled": true
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.DesktopVirtualization/hostPools', variables('hostPoolName'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "hostPoolId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.DesktopVirtualization/hostPools', variables('hostPoolName'))]"
+            },
+            "hostPoolName": {
+              "type": "string",
+              "value": "[variables('hostPoolName')]"
+            },
+            "workspaceId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.DesktopVirtualization/workspaces', variables('workspaceName'))]"
+            },
+            "workspaceName": {
+              "type": "string",
+              "value": "[variables('workspaceName')]"
+            },
+            "appGroupId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.DesktopVirtualization/applicationGroups', variables('appGroupName'))]"
+            },
+            "registrationToken": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.DesktopVirtualization/hostPools/registrationInfo', variables('hostPoolName'), 'default'), '2024-04-03').token]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "monitoring",
+        "rg"
+      ]
+    },
+    "sessionHosts": {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('sessionHosts-{0}', uniqueString('sessionHosts', deployment().name))]",
+      "resourceGroup": "[parameters('resourceGroupConfig').name]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('sessionHostLocation')]"
+          },
+          "environment": {
+            "value": "[parameters('environment')]"
+          },
+          "workloadName": {
+            "value": "[parameters('workloadName')]"
+          },
+          "vmSize": {
+            "value": "[parameters('sessionHostConfig').vmSize]"
+          },
+          "vmCount": {
+            "value": "[parameters('sessionHostConfig').vmCount]"
+          },
+          "imageReference": {
+            "value": "[parameters('sessionHostConfig').imageReference]"
+          },
+          "subnetId": {
+            "value": "[reference('network').outputs.avdSubnetId.value]"
+          },
+          "hostPoolName": {
+            "value": "[reference('hostPool').outputs.hostPoolName.value]"
+          },
+          "hostPoolToken": {
+            "value": "[reference('hostPool').outputs.registrationToken.value]"
+          },
+          "adminUsername": {
+            "value": "[parameters('sessionHostConfig').adminUsername]"
+          },
+          "adminPassword": {
+            "value": "[parameters('sessionHostConfig').adminPassword]"
+          },
+          "enableIntuneEnrollment": {
+            "value": "[parameters('enableIntuneEnrollment')]"
+          },
+          "enableEntraJoin": {
+            "value": "[parameters('enableEntraJoin')]"
+          },
+          "storageAccountName": {
+            "value": "[reference('storage').outputs.storageAccountName.value]"
+          },
+          "fileShareName": {
+            "value": "[reference('storage').outputs.fileShareName.value]"
+          },
+          "tags": {
+            "value": "[parameters('resourceGroupConfig').tags]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.40.2.10011",
+              "templateHash": "3947607403981527475"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "The Azure region"
+              }
+            },
+            "environment": {
+              "type": "string",
+              "metadata": {
+                "description": "Environment name"
+              }
+            },
+            "workloadName": {
+              "type": "string",
+              "metadata": {
+                "description": "Workload name"
+              }
+            },
+            "vmSize": {
+              "type": "string",
+              "metadata": {
+                "description": "VM size for session hosts"
+              }
+            },
+            "vmCount": {
+              "type": "int",
+              "metadata": {
+                "description": "Number of VMs to deploy"
+              }
+            },
+            "imageReference": {
+              "type": "object",
+              "metadata": {
+                "description": "Image reference for VMs"
+              }
+            },
+            "subnetId": {
+              "type": "string",
+              "metadata": {
+                "description": "Subnet ID for VMs"
+              }
+            },
+            "hostPoolName": {
+              "type": "string",
+              "metadata": {
+                "description": "Host pool name"
+              }
+            },
+            "hostPoolToken": {
+              "type": "securestring",
+              "metadata": {
+                "description": "Host pool registration token"
+              }
+            },
+            "adminUsername": {
+              "type": "string",
+              "metadata": {
+                "description": "Admin username"
+              }
+            },
+            "adminPassword": {
+              "type": "securestring",
+              "metadata": {
+                "description": "Admin password"
+              }
+            },
+            "enableIntuneEnrollment": {
+              "type": "bool",
+              "defaultValue": true,
+              "metadata": {
+                "description": "Enable Intune MDM enrollment"
+              }
+            },
+            "enableEntraJoin": {
+              "type": "bool",
+              "defaultValue": true,
+              "metadata": {
+                "description": "Enable Entra Join extension"
+              }
+            },
+            "storageAccountName": {
+              "type": "string",
+              "metadata": {
+                "description": "Storage account name for FSLogix"
+              }
+            },
+            "fileShareName": {
+              "type": "string",
+              "metadata": {
+                "description": "File share name for FSLogix"
+              }
+            },
+            "tags": {
+              "type": "object",
+              "metadata": {
+                "description": "Resource tags"
+              }
+            }
+          },
+          "variables": {
+            "vmNamePrefix": "[format('vm{0}{1}v2', parameters('workloadName'), parameters('environment'))]",
+            "nicNamePrefix": "[format('nic-{0}-{1}', parameters('workloadName'), parameters('environment'))]",
+            "pipNamePrefix": "[format('pip-{0}-{1}', parameters('workloadName'), parameters('environment'))]"
+          },
+          "resources": [
+            {
+              "copy": {
+                "name": "publicIps",
+                "count": "[length(range(0, parameters('vmCount')))]"
+              },
+              "type": "Microsoft.Network/publicIPAddresses",
+              "apiVersion": "2023-11-01",
+              "name": "[format('{0}-{1}', variables('pipNamePrefix'), range(0, parameters('vmCount'))[copyIndex()])]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "sku": {
+                "name": "Standard"
+              },
+              "properties": {
+                "publicIPAllocationMethod": "Static"
+              }
+            },
+            {
+              "copy": {
+                "name": "nics",
+                "count": "[length(range(0, parameters('vmCount')))]"
+              },
+              "type": "Microsoft.Network/networkInterfaces",
+              "apiVersion": "2023-11-01",
+              "name": "[format('{0}-{1}', variables('nicNamePrefix'), range(0, parameters('vmCount'))[copyIndex()])]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "ipConfigurations": [
+                  {
+                    "name": "ipconfig1",
+                    "properties": {
+                      "subnet": {
+                        "id": "[parameters('subnetId')]"
+                      },
+                      "privateIPAllocationMethod": "Dynamic",
+                      "publicIPAddress": {
+                        "id": "[resourceId('Microsoft.Network/publicIPAddresses', format('{0}-{1}', variables('pipNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]))]"
+                      }
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/publicIPAddresses', format('{0}-{1}', variables('pipNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]))]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "vms",
+                "count": "[length(range(0, parameters('vmCount')))]"
+              },
+              "type": "Microsoft.Compute/virtualMachines",
+              "apiVersion": "2024-03-01",
+              "name": "[format('{0}{1}', variables('vmNamePrefix'), range(0, parameters('vmCount'))[copyIndex()])]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "hardwareProfile": {
+                  "vmSize": "[parameters('vmSize')]"
+                },
+                "osProfile": {
+                  "computerName": "[format('{0}{1}', variables('vmNamePrefix'), range(0, parameters('vmCount'))[copyIndex()])]",
+                  "adminUsername": "[parameters('adminUsername')]",
+                  "adminPassword": "[parameters('adminPassword')]",
+                  "windowsConfiguration": {
+                    "enableAutomaticUpdates": true,
+                    "patchSettings": {
+                      "patchMode": "AutomaticByOS"
+                    }
+                  }
+                },
+                "storageProfile": {
+                  "imageReference": "[parameters('imageReference')]",
+                  "osDisk": {
+                    "createOption": "FromImage",
+                    "managedDisk": {
+                      "storageAccountType": "Premium_LRS"
+                    },
+                    "deleteOption": "Delete"
+                  }
+                },
+                "networkProfile": {
+                  "networkInterfaces": [
+                    {
+                      "id": "[resourceId('Microsoft.Network/networkInterfaces', format('{0}-{1}', variables('nicNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]))]",
+                      "properties": {
+                        "deleteOption": "Delete"
+                      }
+                    }
+                  ]
+                },
+                "diagnosticsProfile": {
+                  "bootDiagnostics": {
+                    "enabled": true
+                  }
+                },
+                "licenseType": "Windows_Client"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/networkInterfaces', format('{0}-{1}', variables('nicNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]))]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "entraJoin",
+                "count": "[length(range(0, parameters('vmCount')))]"
+              },
+              "condition": "[parameters('enableEntraJoin')]",
+              "type": "Microsoft.Compute/virtualMachines/extensions",
+              "apiVersion": "2024-03-01",
+              "name": "[format('{0}/{1}', format('{0}{1}', variables('vmNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]), 'AADLoginForWindows')]",
+              "location": "[parameters('location')]",
+              "properties": {
+                "publisher": "Microsoft.Azure.ActiveDirectory",
+                "type": "AADLoginForWindows",
+                "typeHandlerVersion": "1.0",
+                "autoUpgradeMinorVersion": true,
+                "settings": "[if(parameters('enableIntuneEnrollment'), createObject('mdmId', '0000000a-0000-0000-c000-000000000000'), createObject())]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Compute/virtualMachines', format('{0}{1}', variables('vmNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]))]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "avdAgent",
+                "count": "[length(range(0, parameters('vmCount')))]"
+              },
+              "type": "Microsoft.Compute/virtualMachines/extensions",
+              "apiVersion": "2024-03-01",
+              "name": "[format('{0}/{1}', format('{0}{1}', variables('vmNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]), 'AddSessionHost')]",
+              "location": "[parameters('location')]",
+              "properties": {
+                "publisher": "Microsoft.PowerShell",
+                "type": "DSC",
+                "typeHandlerVersion": "2.73",
+                "autoUpgradeMinorVersion": true,
+                "settings": {
+                  "modulesUrl": "[format('https://wvdportalstorageblob.blob.{0}/galleryartifacts/Configuration_1.0.02714.342.zip', environment().suffixes.storage)]",
+                  "configurationFunction": "Configuration.ps1\\AddSessionHost",
+                  "properties": {
+                    "hostPoolName": "[parameters('hostPoolName')]",
+                    "registrationInfoToken": "[parameters('hostPoolToken')]",
+                    "aadJoin": "[parameters('enableEntraJoin')]"
+                  }
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Compute/virtualMachines/extensions', format('{0}{1}', variables('vmNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]]), 'AADLoginForWindows')]",
+                "[resourceId('Microsoft.Compute/virtualMachines', format('{0}{1}', variables('vmNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]))]"
+              ]
+            },
+            {
+              "copy": {
+                "name": "fslogixConfig",
+                "count": "[length(range(0, parameters('vmCount')))]"
+              },
+              "type": "Microsoft.Compute/virtualMachines/extensions",
+              "apiVersion": "2024-03-01",
+              "name": "[format('{0}/{1}', format('{0}{1}', variables('vmNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]), 'ConfigureFSLogix')]",
+              "location": "[parameters('location')]",
+              "properties": {
+                "publisher": "Microsoft.Compute",
+                "type": "CustomScriptExtension",
+                "typeHandlerVersion": "1.10",
+                "autoUpgradeMinorVersion": true,
+                "settings": {
+                  "commandToExecute": "[format('powershell.exe -ExecutionPolicy Unrestricted -Command \"New-Item -Path ''HKLM:\\SOFTWARE\\FSLogix\\Profiles'' -Force; Set-ItemProperty -Path ''HKLM:\\SOFTWARE\\FSLogix\\Profiles'' -Name ''Enabled'' -Value 1 -Type DWord; Set-ItemProperty -Path ''HKLM:\\SOFTWARE\\FSLogix\\Profiles'' -Name ''VHDLocations'' -Value ''\\\\{0}.file.core.windows.net\\{1}'' -Type MultiString\"', parameters('storageAccountName'), parameters('fileShareName'))]"
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Compute/virtualMachines/extensions', format('{0}{1}', variables('vmNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]]), 'AddSessionHost')]",
+                "[resourceId('Microsoft.Compute/virtualMachines', format('{0}{1}', variables('vmNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "vmNames": {
+              "type": "array",
+              "copy": {
+                "count": "[length(range(0, parameters('vmCount')))]",
+                "input": "[format('{0}{1}', variables('vmNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]])]"
+              }
+            },
+            "vmIds": {
+              "type": "array",
+              "copy": {
+                "count": "[length(range(0, parameters('vmCount')))]",
+                "input": "[resourceId('Microsoft.Compute/virtualMachines', format('{0}{1}', variables('vmNamePrefix'), range(0, parameters('vmCount'))[range(0, parameters('vmCount'))[copyIndex()]]))]"
+              }
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "hostPool",
+        "network",
+        "rg",
+        "storage"
+      ]
+    },
+    "rbacAssignments": {
+      "condition": "[and(parameters('enableRbacAssignments'), not(empty(parameters('assignmentGroupId'))))]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "[format('rbacAssignments-{0}', uniqueString('rbacAssignments', deployment().name))]",
+      "resourceGroup": "[parameters('resourceGroupConfig').name]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "hostPoolName": {
+            "value": "[reference('hostPool').outputs.hostPoolName.value]"
+          },
+          "appGroupId": {
+            "value": "[reference('hostPool').outputs.appGroupId.value]"
+          },
+          "assignmentGroupId": {
+            "value": "[parameters('assignmentGroupId')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.40.2.10011",
+              "templateHash": "4159243593037505407"
+            }
+          },
+          "parameters": {
+            "hostPoolName": {
+              "type": "string",
+              "metadata": {
+                "description": "Host Pool name"
+              }
+            },
+            "appGroupId": {
+              "type": "string",
+              "metadata": {
+                "description": "Application Group resource ID"
+              }
+            },
+            "assignmentGroupId": {
+              "type": "string",
+              "metadata": {
+                "description": "Entra ID Group Object ID for assignments"
+              }
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.DesktopVirtualization/applicationGroups', last(split(parameters('appGroupId'), '/')))]",
+              "name": "[guid(parameters('appGroupId'), parameters('assignmentGroupId'), 'Desktop Virtualization User')]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '1d18fff3-a72a-46b5-b4a9-0b38a3cd7e63')]",
+                "principalId": "[parameters('assignmentGroupId')]",
+                "principalType": "Group"
+              }
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "name": "[guid(resourceGroup().id, parameters('assignmentGroupId'), 'Virtual Machine User Login')]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'fb879df8-f326-4884-b1cf-06f3ad86be52')]",
+                "principalId": "[parameters('assignmentGroupId')]",
+                "principalType": "Group"
+              }
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.DesktopVirtualization/hostPools', parameters('hostPoolName'))]",
+              "name": "[guid(resourceId('Microsoft.DesktopVirtualization/hostPools', parameters('hostPoolName')), parameters('assignmentGroupId'), 'Desktop Virtualization Power On Off Contributor')]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '40c5ff49-9181-41f8-ae61-143b0e78555e')]",
+                "principalId": "[parameters('assignmentGroupId')]",
+                "principalType": "Group"
+              }
+            }
+          ],
+          "outputs": {
+            "desktopVirtualizationUserAssignmentId": {
+              "type": "string",
+              "value": "[extensionResourceId(resourceId('Microsoft.DesktopVirtualization/applicationGroups', last(split(parameters('appGroupId'), '/'))), 'Microsoft.Authorization/roleAssignments', guid(parameters('appGroupId'), parameters('assignmentGroupId'), 'Desktop Virtualization User'))]"
+            },
+            "vmUserLoginAssignmentId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Authorization/roleAssignments', guid(resourceGroup().id, parameters('assignmentGroupId'), 'Virtual Machine User Login'))]"
+            },
+            "powerOnOffAssignmentId": {
+              "type": "string",
+              "value": "[extensionResourceId(resourceId('Microsoft.DesktopVirtualization/hostPools', parameters('hostPoolName')), 'Microsoft.Authorization/roleAssignments', guid(resourceId('Microsoft.DesktopVirtualization/hostPools', parameters('hostPoolName')), parameters('assignmentGroupId'), 'Desktop Virtualization Power On Off Contributor'))]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "hostPool",
+        "rg"
+      ]
+    }
+  },
+  "outputs": {
+    "resourceGroupName": {
+      "type": "string",
+      "value": "[parameters('resourceGroupConfig').name]"
+    },
+    "hostPoolName": {
+      "type": "string",
+      "value": "[reference('hostPool').outputs.hostPoolName.value]"
+    },
+    "workspaceName": {
+      "type": "string",
+      "value": "[reference('hostPool').outputs.workspaceName.value]"
+    },
+    "storageAccountName": {
+      "type": "string",
+      "value": "[reference('storage').outputs.storageAccountName.value]"
+    },
+    "vnetName": {
+      "type": "string",
+      "value": "[reference('network').outputs.vnetName.value]"
+    },
+    "keyVaultName": {
+      "type": "string",
+      "value": "[reference('keyVault').outputs.keyVaultName.value]"
+    },
+    "logAnalyticsWorkspaceId": {
+      "type": "string",
+      "metadata": {
+        "description": "Log Analytics Workspace ID for monitoring"
+      },
+      "value": "[if(parameters('enableMonitoring'), reference('monitoring').outputs.workspaceId.value, '')]"
+    }
+  }
+}

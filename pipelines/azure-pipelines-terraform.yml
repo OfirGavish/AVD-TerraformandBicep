@@ -1,0 +1,210 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - terraform/**
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - terraform/**
+
+parameters:
+  - name: environment
+    displayName: 'Environment'
+    type: string
+    default: 'dev'
+    values:
+      - dev
+      - test
+      - prod
+  - name: action
+    displayName: 'Terraform Action'
+    type: string
+    default: 'plan'
+    values:
+      - plan
+      - apply
+      - destroy
+
+variables:
+  - name: serviceConnection
+    value: 'Azure-ServiceConnection'  # Update with your service connection name
+  - name: terraformVersion
+    value: '1.9.0'
+  - group: 'AVD-Secrets'  # Variable group containing VM_ADMIN_PASSWORD and DOMAIN_JOIN_PASSWORD
+
+stages:
+  - stage: Validate
+    displayName: 'Terraform Validate'
+    jobs:
+      - job: ValidateTerraform
+        displayName: 'Format and Validate'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: TerraformInstaller@1
+            displayName: 'Install Terraform'
+            inputs:
+              terraformVersion: $(terraformVersion)
+
+          - task: TerraformTaskV4@4
+            displayName: 'Terraform Format Check'
+            inputs:
+              provider: 'azurerm'
+              command: 'custom'
+              customCommand: 'fmt'
+              commandOptions: '-check -recursive'
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform'
+
+          - task: TerraformTaskV4@4
+            displayName: 'Terraform Init'
+            inputs:
+              provider: 'azurerm'
+              command: 'init'
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform'
+              backendServiceArm: $(serviceConnection)
+              backendAzureRmResourceGroupName: 'rg-terraform-state'
+              backendAzureRmStorageAccountName: 'sttfstate$(Build.BuildId)'
+              backendAzureRmContainerName: 'tfstate'
+              backendAzureRmKey: 'avd.terraform.tfstate'
+
+          - task: TerraformTaskV4@4
+            displayName: 'Terraform Validate'
+            inputs:
+              provider: 'azurerm'
+              command: 'validate'
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform'
+
+  - stage: Plan
+    displayName: 'Terraform Plan'
+    dependsOn: Validate
+    jobs:
+      - job: TerraformPlan
+        displayName: 'Generate Plan'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - task: TerraformInstaller@1
+            displayName: 'Install Terraform'
+            inputs:
+              terraformVersion: $(terraformVersion)
+
+          - task: Bash@3
+            displayName: 'Create terraform.tfvars'
+            inputs:
+              targetType: 'inline'
+              script: |
+                cat > $(System.DefaultWorkingDirectory)/terraform/terraform.tfvars <<EOF
+                location      = "eastus"
+                environment   = "${{ parameters.environment }}"
+                workload_name = "avd"
+                
+                vm_admin_password    = "$(VM_ADMIN_PASSWORD)"
+                domain_join_password = "$(DOMAIN_JOIN_PASSWORD)"
+                EOF
+
+          - task: TerraformTaskV4@4
+            displayName: 'Terraform Init'
+            inputs:
+              provider: 'azurerm'
+              command: 'init'
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform'
+              backendServiceArm: $(serviceConnection)
+              backendAzureRmResourceGroupName: 'rg-terraform-state'
+              backendAzureRmStorageAccountName: 'sttfstate$(Build.BuildId)'
+              backendAzureRmContainerName: 'tfstate'
+              backendAzureRmKey: 'avd.terraform.tfstate'
+
+          - task: TerraformTaskV4@4
+            displayName: 'Terraform Plan'
+            inputs:
+              provider: 'azurerm'
+              command: 'plan'
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform'
+              environmentServiceNameAzureRM: $(serviceConnection)
+              commandOptions: '-out=tfplan'
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish Plan'
+            inputs:
+              targetPath: '$(System.DefaultWorkingDirectory)/terraform/tfplan'
+              artifact: 'tfplan'
+              publishLocation: 'pipeline'
+
+  - stage: Apply
+    displayName: 'Terraform Apply'
+    dependsOn: Plan
+    condition: and(succeeded(), or(eq('${{ parameters.action }}', 'apply'), and(ne(variables['Build.Reason'], 'PullRequest'), eq(variables['Build.SourceBranch'], 'refs/heads/main'))))
+    jobs:
+      - deployment: TerraformApply
+        displayName: 'Apply Infrastructure'
+        environment: ${{ parameters.environment }}
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - task: TerraformInstaller@1
+                  displayName: 'Install Terraform'
+                  inputs:
+                    terraformVersion: $(terraformVersion)
+
+                - task: Bash@3
+                  displayName: 'Create terraform.tfvars'
+                  inputs:
+                    targetType: 'inline'
+                    script: |
+                      cat > $(System.DefaultWorkingDirectory)/terraform/terraform.tfvars <<EOF
+                      location      = "eastus"
+                      environment   = "${{ parameters.environment }}"
+                      workload_name = "avd"
+                      
+                      vm_admin_password    = "$(VM_ADMIN_PASSWORD)"
+                      domain_join_password = "$(DOMAIN_JOIN_PASSWORD)"
+                      EOF
+
+                - task: TerraformTaskV4@4
+                  displayName: 'Terraform Init'
+                  inputs:
+                    provider: 'azurerm'
+                    command: 'init'
+                    workingDirectory: '$(System.DefaultWorkingDirectory)/terraform'
+                    backendServiceArm: $(serviceConnection)
+                    backendAzureRmResourceGroupName: 'rg-terraform-state'
+                    backendAzureRmStorageAccountName: 'sttfstate$(Build.BuildId)'
+                    backendAzureRmContainerName: 'tfstate'
+                    backendAzureRmKey: 'avd.terraform.tfstate'
+
+                - task: TerraformTaskV4@4
+                  displayName: 'Terraform Apply'
+                  inputs:
+                    provider: 'azurerm'
+                    command: 'apply'
+                    workingDirectory: '$(System.DefaultWorkingDirectory)/terraform'
+                    environmentServiceNameAzureRM: $(serviceConnection)
+                    commandOptions: '-auto-approve'
+
+                - task: Bash@3
+                  displayName: 'Capture Outputs'
+                  inputs:
+                    targetType: 'inline'
+                    script: |
+                      cd $(System.DefaultWorkingDirectory)/terraform
+                      terraform output -json > $(Build.ArtifactStagingDirectory)/outputs.json
+                      cat $(Build.ArtifactStagingDirectory)/outputs.json
+
+                - task: PublishPipelineArtifact@1
+                  displayName: 'Publish Outputs'
+                  inputs:
+                    targetPath: '$(Build.ArtifactStagingDirectory)/outputs.json'
+                    artifact: 'terraform-outputs'
+                    publishLocation: 'pipeline'

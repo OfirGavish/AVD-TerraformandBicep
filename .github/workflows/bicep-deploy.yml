@@ -1,0 +1,130 @@
+name: Deploy AVD with Bicep
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'bicep/**'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'bicep/**'
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to deploy'
+        required: true
+        default: 'dev'
+        type: choice
+        options:
+          - dev
+          - test
+          - prod
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AZURE_LOCATION: 'eastus'
+
+jobs:
+  validate:
+    name: Validate Bicep Templates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build Bicep
+        run: |
+          az bicep build --file bicep/main.bicep
+
+      - name: Validate deployment
+        run: |
+          az deployment sub validate \
+            --location ${{ env.AZURE_LOCATION }} \
+            --template-file bicep/main.bicep \
+            --parameters bicep/main.bicepparam \
+            --parameters location=${{ env.AZURE_LOCATION }} \
+            --parameters environment=${{ github.event.inputs.environment || 'dev' }}
+
+  preview:
+    name: Preview Changes (What-If)
+    runs-on: ubuntu-latest
+    needs: validate
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Run What-If
+        id: whatif
+        run: |
+          az deployment sub what-if \
+            --location ${{ env.AZURE_LOCATION }} \
+            --template-file bicep/main.bicep \
+            --parameters bicep/main.bicepparam \
+            --parameters location=${{ env.AZURE_LOCATION }} \
+            --parameters environment=dev
+
+  deploy:
+    name: Deploy to Azure
+    runs-on: ubuntu-latest
+    needs: validate
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy AVD Infrastructure
+        id: deploy
+        run: |
+          DEPLOYMENT_NAME="avd-deployment-$(date +%Y%m%d-%H%M%S)"
+          
+          az deployment sub create \
+            --name $DEPLOYMENT_NAME \
+            --location ${{ env.AZURE_LOCATION }} \
+            --template-file bicep/main.bicep \
+            --parameters bicep/main.bicepparam \
+            --parameters location=${{ env.AZURE_LOCATION }} \
+            --parameters environment=${{ github.event.inputs.environment || 'dev' }} \
+            --output json > deployment-output.json
+          
+          cat deployment-output.json
+
+      - name: Display outputs
+        run: |
+          echo "Deployment completed!"
+          echo "Resource Group: $(jq -r '.properties.outputs.resourceGroupName.value' deployment-output.json)"
+          echo "Host Pool: $(jq -r '.properties.outputs.hostPoolName.value' deployment-output.json)"
+
+      - name: Upload deployment outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-outputs
+          path: deployment-output.json
